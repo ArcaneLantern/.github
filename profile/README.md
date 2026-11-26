@@ -15,6 +15,9 @@ In keeping with the tradition of Magic Lantern and Wonder Lantern, this project 
 
 <p>I additionally have ~1.19x crop (about 30x20mm portion of the sensor) open gate working on the A7s Mark I, a camera that released in 2014. It currently records to a vertically squeezed 1920x1080 format internally to the SD card.</p>
 
+
+<b>Camera with open gate</b>: A7iv, A7siii, ZV-E1, FX3, A7cii, FX2, FX30, A6700
+
 <b>A7iv Open Gate preview</b>
 <img width="2928" height="980" alt="image" src="https://github.com/user-attachments/assets/48222edb-a653-4bd3-8d88-8679bc6969dc" />
 <h3>Open Gate Samples</h3>
@@ -29,13 +32,14 @@ Currently these are just boring proof of concept samples, more to follow</br >
   <li>It samples the entire sensor, no crop</li>
   <li>It is 3840x2560</li>
   <li>Up to <b>5.7K</b> (5760x3840) is now proven</li>
+  <li>5.7K in XAVC HS runs at 300 mbps</li>
   <li><s>The LCD preview vertically squeezes (not crops) the image into the 16:9 preview window</s></li>
   <li>The preview LCD is now also patched and shows 3:2</li>
   <li><b>Desqueeze</b> mapped to C3 for normal (3:2), 1.33x anamorphic (2:1) and 1.6x anamorphic (2.4:1) lenses working</li>
   <li>Playback in camera is working for 4K (3840x2560) - it plays back using the full LCD screen at 3:2. <b>NB:</b> Playback in camera for 5.7K currently not working, you need to transfer it to a PC</li>
-  <li>VLC plays the file in it's correct ratio, AviDemux does not (VLC uses the real size, AviDemux uses the tag)</li>
-  <li>Davinci Resolve also incorrectly vertically squeezes the footage to 16:9</li>
-  <li>Currentlty this can be fixed with: <em>ffmpeg -i input.mp4 -map 0:v:0 -map 0:a? -c copy -movflags +faststart output.mp4</em></li>
+  <li><s>VLC plays the file in it's correct ratio, AviDemux does not (VLC uses the real size, AviDemux uses the tag)</s></li>
+  <li><s>Davinci Resolve also incorrectly vertically squeezes the footage to 16:9</s></li>
+  <li><s>Currentlty this can be fixed with: <em>ffmpeg -i input.mp4 -map 0:v:0 -map 0:a? -c copy -movflags +faststart output.mp4</s></em></li>
 </ul>
 
 <img width="1423" height="1033" alt="image" src="https://github.com/user-attachments/assets/3ae6487c-639b-45a3-a230-56d0dcbfe14c" />
