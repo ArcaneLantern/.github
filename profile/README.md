@@ -4,7 +4,7 @@
 
 
 
-  [![Discord Server](https://discord.com/api/guilds/1572476739429597224/widget.png?style=banner2)](https://discord.gg/YPPTm44rz)
+  [![Discord Server](https://discord.com/api/guilds/1572476739429597224/widget.png?style=banner2)](https://discord.gg/UTGXc3cae)
 <br />
 
 <p>Arcane Lantern aims to extend Sony Alpha and FX cameras starting with the A7iv.<br />
