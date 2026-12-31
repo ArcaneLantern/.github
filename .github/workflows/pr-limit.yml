@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Arcane Lantern <https://github.com/ArcaneLantern>
+#
+# Closes a new pull request when its author is over the limit, counted across every public repository of the organisation.
+# The limit is the same for everybody. Only maintainers (write access to the repository) and bots have none.
+# Each repository calls this file from its own .github/workflows/pr-limit.yml (see caller/pr-limit.yml).
+# Change the limits here, in one place: every repository follows.
+#
+# It never checks out or runs anything from the pull request.
+
+name: Pull request limit (shared)
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  limit:
+    name: Pull request limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MAX_OPEN: "2"           # open at the same time, whole organisation
+          MAX_NEW: "4"            # accepted in any 7 days, whole organisation
+          LABEL: "over PR limit"  # a pull request with this label was refused and is not counted
+          BUILD: "1ee591851d5d62163b195dc3fed92097"
+        with:
+          retries: 3
+          script: |
+            const DAY = 24 * 60 * 60 * 1000;
+            const { owner, repo } = context.repo;
+            const { action, sender, pull_request: event } = context.payload;
+            const { LABEL, BUILD } = process.env;
+            const maxOpen = Number(process.env.MAX_OPEN);
+            const maxNew = Number(process.env.MAX_NEW);
+            const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+            const author = event.user.login;
+
+            if (event.user.type === 'Bot') {
+              core.info('Opened by a bot: no limit.');
+              return;
+            }
+            const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: author });
+            if (['admin', 'write'].includes(access.permission)) {
+              core.info('Opened by a maintainer: no limit.');
+              return;
+            }
+
+            const here = { owner, repo, issue_number: event.number };
+
+            // Reopened by somebody else: a maintainer wants this one. Take the label off, so that it counts again.
+            if (action === 'reopened' && !same(sender.login, author)) {
+              if (event.labels.some(l => l.name === LABEL)) {
+                await github.rest.issues.removeLabel({ ...here, name: LABEL });
+              }
+              core.info(`Reopened by ${sender.login}: left open.`);
+              return;
+            }
+
+            // Every pull request of this author in the organisation. Listed repository by repository, because GitHub's
+            // search can be a minute behind, and a burst of pull requests would slip through.
+            const repos = await github.paginate(github.rest.repos.listForOrg, { org: owner, type: 'public', per_page: 100 });
+            const lists = await Promise.all(repos.map(async r => {
+              const items = await github.paginate(github.rest.issues.listForRepo,
+                { owner, repo: r.name, creator: author, state: 'all', per_page: 100 });
+              return items.filter(i => i.pull_request).map(i => ({
+                repo: r.name, number: i.number, open: i.state === 'open', at: Date.parse(i.created_at),
+                refused: i.labels.some(l => l.name === LABEL),
+              }));
+            }));
+            const all = lists.flat();
+
+            // Only what came before this one counts: with several opened together, the first ones stay and the rest go.
+            const me = { repo, number: event.number, at: Date.parse(event.created_at) };
+            const earlier = p => p.at - me.at || (p.repo < me.repo ? -1 : p.repo > me.repo ? 1 : p.number - me.number);
+            const others = all.filter(p => !(p.repo === me.repo && p.number === me.number));
+            const before = others.filter(p => !p.refused && earlier(p) < 0);
+
+            const open = (action === 'reopened' ? others.filter(p => !p.refused) : before).filter(p => p.open).length;
+            const recent = before.filter(p => p.at > me.at - 7 * DAY).map(p => p.at).sort((a, b) => a - b);
+            const tooManyOpen = open >= maxOpen;
+            const tooManyNew = recent.length >= maxNew;
+            core.info(`${author}: ${open} other open (limit ${maxOpen}), ${recent.length} in the 7 days before (limit ${maxNew}).`);
+            if (!tooManyOpen && !tooManyNew) return;
+
+            await github.rest.pulls.update({ owner, repo, pull_number: event.number, state: 'closed' });
+            await github.rest.issues.addLabels({ ...here, labels: [LABEL] });
+
+            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+            const lines = [
+              `@${author} This pull request was closed automatically because it is over the pull request limit.`,
+              '',
+              `To keep reviews manageable, every contributor has the same limit across all ${owner} repositories together: ` +
+                `at most ${maxOpen} pull requests open at a time, and at most ${maxNew} new ones in any 7 days.`,
+              '',
+            ];
+            if (tooManyOpen) {
+              const link = `https://github.com/search?q=${encodeURIComponent(`org:${owner} is:pr is:open author:${author}`)}&type=pullrequests`;
+              lines.push(`- You already have [${plural(open, 'open pull request', 'open pull requests')}](${link}). ` +
+                `Fewer than ${maxOpen} must be open before you open another one. You can close the ones you no longer need.`);
+            }
+            if (tooManyNew) {
+              const free = new Date(recent[recent.length - maxNew] + 7 * DAY).toISOString().slice(0, 16).replace('T', ' ');
+              lines.push(`- You opened ${plural(recent.length, 'other', 'others')} in the 7 days before this one. ` +
+                `The next place is free from ${free} UTC.`);
+            }
+            lines.push('', 'Your branch is not affected, and you are welcome to open a new pull request from it once there is room. Pull requests closed by this limit do not count towards it.');
+
+            // Run again on the same pull request: change the comment that is there, do not add another one.
+            const marker = `<!-- pr-limit ${BUILD} -->`;
+            const body = [marker, ...lines].join('\n');
+            const comments = await github.paginate(github.rest.issues.listComments, { ...here, per_page: 100 });
+            const mine = comments.find(c => c.user?.type === 'Bot' && c.body?.startsWith(marker));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ ...here, body });
+            core.notice(`Closed: ${author} is over the limit.`);
